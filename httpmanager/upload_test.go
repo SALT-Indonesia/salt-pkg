@@ -5,7 +5,6 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"log"
 	"mime/multipart"
 	"net/http"
 	"net/http/httptest"
@@ -259,6 +258,9 @@ func TestUploadHandler_ServeHTTP_Success(t *testing.T) {
 	// Create a handler that returns a response
 	handler := NewUploadHandler("POST", tempDir, func(ctx context.Context, files map[string][]*UploadedFile, form map[string][]string) (interface{}, error) {
 		return map[string]string{"status": "success"}, nil
+	}).WithUploadPolicy(UploadPolicy{
+		AllowedExtensions:   []string{".txt"},
+		AllowedContentTypes: []string{"text/plain"},
 	})
 
 	// Create a multipart form with a file
@@ -373,6 +375,9 @@ func TestUploadHandler_processUploadedFiles(t *testing.T) {
 
 	handler := NewUploadHandler("POST", tempDir, func(ctx context.Context, files map[string][]*UploadedFile, form map[string][]string) (interface{}, error) {
 		return nil, nil
+	}).WithUploadPolicy(UploadPolicy{
+		AllowedExtensions:   []string{".txt"},
+		AllowedContentTypes: []string{"text/plain"},
 	})
 
 	t.Run("nil_multipart_form", func(t *testing.T) {
@@ -441,6 +446,9 @@ func TestUploadHandler_saveFile(t *testing.T) {
 
 	handler := NewUploadHandler("POST", tempDir, func(ctx context.Context, files map[string][]*UploadedFile, form map[string][]string) (interface{}, error) {
 		return nil, nil
+	}).WithUploadPolicy(UploadPolicy{
+		AllowedExtensions:   []string{".txt"},
+		AllowedContentTypes: []string{"text/plain"},
 	})
 
 	// Create a test file
@@ -473,7 +481,7 @@ func TestUploadHandler_saveFile(t *testing.T) {
 	fileHeader := req.MultipartForm.File["file"][0]
 
 	// Test saving the file
-	uploadedFile, err := handler.saveFile(fileHeader)
+	uploadedFile, err := handler.saveFile(fileHeader, "file")
 
 	if err != nil {
 		t.Errorf("Expected no error, got %v", err)
@@ -483,9 +491,18 @@ func TestUploadHandler_saveFile(t *testing.T) {
 		t.Fatal("Expected uploadedFile, got nil")
 	}
 
-	// Check file metadata
-	if uploadedFile.Filename != "test.txt" {
-		t.Errorf("Expected filename 'test.txt', got '%s'", uploadedFile.Filename)
+	// Check file metadata: Filename is now the stored (generated) name
+	if uploadedFile.Filename != filepath.Base(uploadedFile.SavedPath) {
+		t.Errorf("Expected Filename to be the stored name, got '%s'", uploadedFile.Filename)
+	}
+	if !strings.HasSuffix(uploadedFile.Filename, ".txt") {
+		t.Errorf("Expected stored filename to end with .txt, got '%s'", uploadedFile.Filename)
+	}
+	if uploadedFile.ClientFilename != "test.txt" {
+		t.Errorf("Expected ClientFilename 'test.txt' (sanitized), got '%s'", uploadedFile.ClientFilename)
+	}
+	if uploadedFile.ContentType != "text/plain; charset=utf-8" {
+		t.Errorf("Expected sniffed ContentType 'text/plain; charset=utf-8', got '%s'", uploadedFile.ContentType)
 	}
 
 	// Check if file exists
@@ -510,18 +527,22 @@ func TestUploadHandler_saveFile_Errors(t *testing.T) {
 	// We'll create handlers in each test case as needed
 
 	t.Run("create_error", func(t *testing.T) {
-		// Make the upload directory read-only to cause a creation error
-		readOnlyDir := filepath.Join(tempDir, "readonly")
-		if err := os.MkdirAll(readOnlyDir, 0o555); err != nil {
-			t.Fatalf("Failed to create test directory: %v", err)
+		// Point the upload dir at a path where a regular file exists: file
+		// creation fails on all platforms. (A read-only dir via 0o555 does
+		// not block creation on Windows, so it cannot be used here.)
+		blockerPath := filepath.Join(tempDir, "blocker")
+		if err := os.WriteFile(blockerPath, []byte("x"), 0o600); err != nil {
+			t.Fatalf("Failed to create blocker file: %v", err)
 		}
 
-		log.Printf("Created read-only directory: %s", readOnlyDir)
-
-		// Create a handler with the read-only directory
-		readOnlyHandler := NewUploadHandler("POST", readOnlyDir, func(ctx context.Context, files map[string][]*UploadedFile, form map[string][]string) (interface{}, error) {
+		// Create a handler whose upload directory path is the blocker file
+		blockedHandler := NewUploadHandler("POST", tempDir, func(ctx context.Context, files map[string][]*UploadedFile, form map[string][]string) (interface{}, error) {
 			return nil, nil
+		}).WithUploadPolicy(UploadPolicy{
+			AllowedExtensions:   []string{".txt"},
+			AllowedContentTypes: []string{"text/plain"},
 		})
+		blockedHandler.uploadDir = blockerPath
 
 		// Create a test file
 		var b bytes.Buffer
@@ -552,8 +573,9 @@ func TestUploadHandler_saveFile_Errors(t *testing.T) {
 		// Get the file header
 		fileHeader := req.MultipartForm.File["file"][0]
 
-		// Test saving the file - this should fail because the directory is read-only
-		_, err = readOnlyHandler.saveFile(fileHeader)
+		// Test saving the file - this should fail because the destination
+		// path collides with an existing regular file
+		_, err = blockedHandler.saveFile(fileHeader, "file")
 
 		if err == nil {
 			t.Error("Expected error when destination file cannot be created, got nil")

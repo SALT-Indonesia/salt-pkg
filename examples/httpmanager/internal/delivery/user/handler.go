@@ -151,11 +151,12 @@ func NewUserAvatarUploadHandler() *httpmanager.UploadHandler {
 			for fieldName, fileList := range files {
 				for _, file := range fileList {
 					uploadedFiles = append(uploadedFiles, map[string]interface{}{
-						"field":        fieldName,
-						"filename":     file.Filename,
-						"size":         file.Size,
-						"content_type": file.ContentType,
-						"saved_path":   file.SavedPath,
+						"field":          fieldName,
+						"client_filename": file.ClientFilename,
+						"filename":       file.Filename,
+						"size":           file.Size,
+						"content_type":   file.ContentType,
+						"saved_path":     file.SavedPath,
 					})
 				}
 			}
@@ -168,7 +169,12 @@ func NewUserAvatarUploadHandler() *httpmanager.UploadHandler {
 				"files":   uploadedFiles,
 			}, nil
 		},
-	)
+	).WithUploadPolicy(httpmanager.UploadPolicy{
+		// Avatars: images only, one file per request.
+		AllowedExtensions:   []string{".jpg", ".jpeg", ".png", ".webp"},
+		AllowedContentTypes: []string{"image/jpeg", "image/png", "image/webp"},
+		MaxFileCount:        1,
+	})
 }
 
 // NewUserSearchHandler demonstrates automatic query parameter binding
