@@ -39,5 +39,9 @@ func NewHandler() *httpmanager.UploadHandler {
 				},
 			}, nil
 		},
-	)
+	).WithUploadPolicy(httpmanager.UploadPolicy{
+		// This endpoint accepts form fields only — file parts are rejected.
+		// With fail-closed defaults, an empty policy means "no files allowed".
+		MaxFileCount: 0,
+	})
 }

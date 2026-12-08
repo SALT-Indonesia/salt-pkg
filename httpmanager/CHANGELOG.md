@@ -1,5 +1,30 @@
 # Changelog
 
+## [0.17.0] - 2026-12-08
+
+### Security
+- **Fail-closed upload handling**: `UploadHandler` now rejects every file upload unless an explicit `UploadPolicy` is configured via `WithUploadPolicy()`. Previously, uploads were accepted with no type filter, client-controlled filenames, and client-declared content types (unrestricted upload).
+- **Content-type verification by sniffing**: the content type reported in `UploadedFile.ContentType` is now detected from the file content (`http.DetectContentType` on the first 512 bytes), not taken from the client-supplied multipart header. Files whose sniffed content does not match the policy allowlist are rejected before touching disk.
+- **Extension allowlist**: stored file extensions must pass the policy `AllowedExtensions` allowlist (normalized to lowercase, dot-prefixed). A file with no extension gets one derived from the sniffed content type.
+- **Safe stored filenames**: files are stored under generated (`<unixnano><ext>`) or sanitized (`<unixnano>_<sanitized>` with only `[a-z0-9._-]`) names; the client-supplied name never names a file on disk.
+- **No error detail leakage**: internal processing errors from `processUploadedFiles` now return a generic `Error processing uploads` message instead of interpolating `err.Error()` into the response.
+- **Cleanup on rejection**: files already saved in a request are removed when a later file in the same request is rejected (previously, files in the same form field leaked on disk).
+
+### Added
+- `WithUploadPolicy(policy UploadPolicy) *UploadHandler` — fluent builder (chains with `WithMaxFileSize`)
+- `UploadPolicy` type with `AllowedExtensions`, `AllowedContentTypes` (exact or prefix rules like `image/`), `MaxFileCount` (0 = unlimited), `FilenameStrategy` (`FilenameStrategyGenerated` default, `FilenameStrategySanitized`), and `TrustClientContentType` (opt-in escape hatch for types the sniffer cannot distinguish, e.g. svg/json sniffing as `text/plain`)
+- `UploadedFile.ClientFilename` — the sanitized client-declared name for display
+- Structured 400 JSON rejection bodies (`UploadRejection{code, message, field}`) with codes `UPLOAD_POLICY_001`–`005`, reusing the existing `ResponseError` machinery
+
+### Changed (BREAKING)
+- Without `WithUploadPolicy`, requests carrying files are rejected with 400 `UPLOAD_POLICY_001`. Requests with form fields only are unaffected. **Migration: add `.WithUploadPolicy(UploadPolicy{...})` to every `NewUploadHandler` chain that should accept files.**
+- `UploadedFile.Filename` now reports the stored (on-disk) name, not the client-supplied name; use `ClientFilename` for display
+- `UploadedFile.ContentType` now reports the sniffed content type, not the client-declared header value
+- Consumers pinned to v0.16.x are unaffected; the breaking behavior only applies on upgrade
+
+### Fixed
+- `TestUploadHandler_saveFile_Errors` create-error case: the read-only directory trick (0o555) never worked on Windows; replaced with a cross-platform file-blocker path
+
 ## [0.16.13] - 2026-09-24
 
 ### Security

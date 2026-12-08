@@ -17,8 +17,8 @@ func NewHandler() *httpmanager.UploadHandler {
 			for fieldName, uploadedFiles := range files {
 				for _, file := range uploadedFiles {
 					// Access file metadata
-					fmt.Printf("Field: %s, File: %s, Size: %d, Type: %s, Saved at: %s\n",
-						fieldName, file.Filename, file.Size, file.ContentType, file.SavedPath)
+					fmt.Printf("Field: %s, ClientFile: %s, StoredFile: %s, Size: %d, Type: %s, Saved at: %s\n",
+						fieldName, file.ClientFilename, file.Filename, file.Size, file.ContentType, file.SavedPath)
 				}
 			}
 
@@ -33,5 +33,10 @@ func NewHandler() *httpmanager.UploadHandler {
 				"message": "Files uploaded successfully",
 			}, nil
 		},
-	)
+	).WithUploadPolicy(httpmanager.UploadPolicy{
+		// Fail-closed: uploads are only accepted when a policy is set.
+		AllowedExtensions:   []string{".jpg", ".jpeg", ".png", ".pdf", ".txt"},
+		AllowedContentTypes: []string{"image/jpeg", "image/png", "application/pdf", "text/plain"},
+		FilenameStrategy:    httpmanager.FilenameStrategySanitized,
+	})
 }

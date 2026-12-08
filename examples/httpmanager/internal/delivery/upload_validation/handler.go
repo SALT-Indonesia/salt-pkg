@@ -61,5 +61,11 @@ func NewHandler() *httpmanager.UploadHandler {
 				Files:   fileInfos,
 			}, nil
 		},
-	).WithMaxFileSize(10 << 20) // 10 MB max
+	).WithMaxFileSize(10 << 20). // 10 MB max
+		WithUploadPolicy(httpmanager.UploadPolicy{
+		// Library-level upload policy: restrict what files are accepted.
+		AllowedExtensions:   []string{".jpg", ".jpeg", ".png", ".pdf", ".txt"},
+		AllowedContentTypes: []string{"image/jpeg", "image/png", "application/pdf", "text/plain"},
+		FilenameStrategy:    httpmanager.FilenameStrategySanitized,
+	})
 }
